@@ -1,0 +1,1709 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Fichas de Operaciones - Ed. Primaria</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Fonts: Inter (Interfaz) + Playwrite España y Playwrite España Guides (Ficha) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playwrite+ES+Guides&family=Playwrite+ES:wght@100..400&display=swap" rel="stylesheet">
+
+    <!-- Librerías para generar PDF A4 de alta calidad -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        /* ============================================================================
+         * ESTILOS BASE, TIPOGRAFÍAS Y HOJA A4 (794px x 1123px a 96 DPI)
+         * ============================================================================ */
+        :root {
+            --a4-width: 794px;
+            --a4-height: 1123px;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+            margin: 0;
+            padding: 0;
+        }
+
+        .font-playwrite {
+            font-family: 'Playwrite ES', cursive;
+            font-weight: 400;
+        }
+
+        .font-playwrite-guides {
+            font-family: 'Playwrite ES Guides', 'Playwrite ES', cursive;
+            font-weight: 400;
+        }
+
+        /* Envoltorio con dimensiones reales escaladas para que nunca tape el menú lateral */
+        .a4-scale-wrapper {
+            position: relative;
+            margin: 0 auto;
+            flex-shrink: 0;
+        }
+
+        /* Hoja A4 con medidas exactas de 210mm x 297mm en px */
+        .a4-sheet {
+            width: var(--a4-width);
+            height: var(--a4-height);
+            background-color: #ffffff;
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08);
+            border-radius: 6px;
+            position: absolute;
+            top: 0;
+            left: 0;
+            transform-origin: top left;
+            padding: 34px 40px 28px 40px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            color: #1e293b;
+        }
+
+        /* En exportación a PDF se quitan sombras, bordes redondeados y efectos hover */
+        .a4-sheet.export-mode {
+            position: relative;
+            transform: none !important;
+            box-shadow: none !important;
+            border-radius: 0 !important;
+        }
+
+        .a4-sheet.export-mode .op-card {
+            border-color: transparent !important;
+            background: transparent !important;
+            box-shadow: none !important;
+        }
+
+        .a4-sheet.export-mode .op-edit-hint {
+            display: none !important;
+        }
+
+        /* Tarjeta individual de operación (editable al hacer clic en vista previa) */
+        .op-card {
+            position: relative;
+            border: 1.5px dashed transparent;
+            border-radius: 10px;
+            padding: 6px 8px;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .op-card:hover {
+            background-color: #f8fafc;
+            border-color: #93c5fd;
+        }
+
+        .op-card .op-edit-hint {
+            position: absolute;
+            top: 2px;
+            right: 4px;
+            opacity: 0;
+            font-family: 'Inter', sans-serif;
+            font-size: 10px;
+            font-weight: 600;
+            color: #2563eb;
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            border-radius: 999px;
+            padding: 1px 6px;
+            transition: opacity 0.15s ease;
+            pointer-events: none;
+        }
+
+        .op-card:hover .op-edit-hint {
+            opacity: 1;
+        }
+
+        /* Celdas de la rejilla de operación para alineación perfecta con Playwrite ES */
+        .digit-cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            line-height: 1;
+            overflow: visible;
+            user-select: none;
+        }
+
+        .grid-bordered {
+            border: 1px solid #cbd5e1;
+        }
+
+        /* Contenedor fuera de pantalla para clonar y renderizar el PDF a resolución completa */
+        #pdf-export-staging {
+            position: fixed;
+            left: -10000px;
+            top: 0;
+            width: 794px;
+            z-index: -1;
+            pointer-events: none;
+            background: #ffffff;
+        }
+
+        /* Scrollbar limpio en el panel lateral */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Estilos dedicados para impresión directa desde el navegador */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 0;
+            }
+            html, body {
+                width: 210mm;
+                background: #ffffff !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: visible !important;
+                height: auto !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            #app-layout,
+            #preview-column,
+            #preview-scroll-area {
+                display: block !important;
+                position: static !important;
+                width: 100% !important;
+                height: auto !important;
+                overflow: visible !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: #ffffff !important;
+            }
+            .page-block {
+                margin: 0 !important;
+                padding: 0 !important;
+                page-break-after: always;
+                break-after: page;
+            }
+            .page-block:last-child {
+                page-break-after: auto;
+                break-after: auto;
+            }
+            .a4-scale-wrapper {
+                width: 210mm !important;
+                height: 297mm !important;
+                margin: 0 !important;
+            }
+            .a4-sheet {
+                position: relative !important;
+                width: 210mm !important;
+                height: 297mm !important;
+                transform: none !important;
+                box-shadow: none !important;
+                border-radius: 0 !important;
+            }
+            .op-card {
+                border-color: transparent !important;
+                background: transparent !important;
+            }
+            .op-edit-hint {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="antialiased">
+
+    <!-- Contenedor principal dividido: menú izquierdo fijo + vista previa derecha adaptable -->
+    <div id="app-layout" class="flex flex-col lg:flex-row lg:h-screen lg:overflow-hidden">
+
+        <!-- ========================================================================
+             PANEL LATERAL IZQUIERDO: CONFIGURACIÓN DE LA FICHA
+             ======================================================================== -->
+        <aside id="sidebar" class="no-print w-full lg:w-[360px] xl:w-[390px] flex-shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col lg:h-screen z-20 shadow-sm">
+
+            <!-- Cabecera del panel -->
+            <div class="px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-indigo-600 to-blue-600 text-white">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h1 class="text-base font-bold tracking-tight leading-tight">Generador de Fichas</h1>
+                        <p class="text-xs text-indigo-100 mt-0.5">
+                            Sumas y restas · <span id="header-grade-label" class="font-semibold">2.º de Ed. Primaria</span>
+                        </p>
+                    </div>
+                    <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/20 backdrop-blur-sm whitespace-nowrap">
+                        2 págs. A4
+                    </span>
+                </div>
+            </div>
+
+            <!-- Controles con scroll independiente -->
+            <div class="flex-1 overflow-y-auto custom-scroll p-5 space-y-5">
+
+                <!-- SECCIÓN 1: TIPO DE OPERACIONES Y LLEVADAS -->
+                <section class="space-y-3">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                        <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 inline-flex items-center justify-center text-[11px]">1</span>
+                        Tipo de operaciones
+                    </h2>
+
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" data-op-type="sum" class="op-type-btn py-2 px-2.5 text-xs font-semibold rounded-xl border transition-all text-center">
+                            Solo sumas (+)
+                        </button>
+                        <button type="button" data-op-type="sub" class="op-type-btn py-2 px-2.5 text-xs font-semibold rounded-xl border transition-all text-center">
+                            Solo restas (−)
+                        </button>
+                        <button type="button" data-op-type="mix" class="op-type-btn py-2 px-2.5 text-xs font-semibold rounded-xl border transition-all text-center">
+                            Mezcladas
+                        </button>
+                    </div>
+
+                    <div>
+                        <label for="carry-mode" class="block text-xs font-semibold text-slate-700 mb-1">Dificultad (llevadas)</label>
+                        <select id="carry-mode" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="any">Cualquiera (con y sin llevadas)</option>
+                            <option value="no-carry">Sin llevadas</option>
+                            <option value="carry">Siempre con llevadas</option>
+                        </select>
+                    </div>
+
+                    <div class="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] text-emerald-800 leading-snug">
+                        <strong>Regla garantizada:</strong> En todas las operaciones el número mayor se coloca siempre arriba.
+                    </div>
+                </section>
+
+                <hr class="border-slate-200">
+
+                <!-- SECCIÓN 2: CANTIDAD DE NÚMEROS POR OPERACIÓN -->
+                <section class="space-y-3">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                        <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 inline-flex items-center justify-center text-[11px]">2</span>
+                        Números por operación
+                    </h2>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" data-terms-mode="fixed" class="terms-mode-btn py-2 px-3 text-xs font-semibold rounded-xl border transition-all">
+                            Cantidad fija
+                        </button>
+                        <button type="button" data-terms-mode="variable" class="terms-mode-btn py-2 px-3 text-xs font-semibold rounded-xl border transition-all">
+                            Variable (rango)
+                        </button>
+                    </div>
+
+                    <!-- Cantidad fija -->
+                    <div id="terms-fixed-box" class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label for="fixed-terms" class="text-xs font-semibold text-slate-700">Números en cada suma</label>
+                            <span id="fixed-terms-val" class="text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-lg">2 números</span>
+                        </div>
+                        <input id="fixed-terms" type="range" min="2" max="4" value="2" class="w-full accent-indigo-600 cursor-pointer">
+                        <p class="text-[11px] text-slate-500 mt-1">Las restas verticales mantienen siempre 2 números.</p>
+                    </div>
+
+                    <!-- Cantidad variable -->
+                    <div id="terms-variable-box" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="min-terms" class="block text-xs font-semibold text-slate-700 mb-1">Mínimo</label>
+                                <select id="min-terms" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm">
+                                    <option value="2" selected>2 números</option>
+                                    <option value="3">3 números</option>
+                                    <option value="4">4 números</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="max-terms" class="block text-xs font-semibold text-slate-700 mb-1">Máximo</label>
+                                <select id="max-terms" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm">
+                                    <option value="2">2 números</option>
+                                    <option value="3" selected>3 números</option>
+                                    <option value="4">4 números</option>
+                                </select>
+                            </div>
+                        </div>
+                        <p class="text-[11px] text-slate-500">Cada suma elegirá al azar cuántos sumandos incluir dentro del rango.</p>
+                    </div>
+                </section>
+
+                <hr class="border-slate-200">
+
+                <!-- SECCIÓN 3: CIFRAS DE CADA NÚMERO -->
+                <section class="space-y-3">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                        <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 inline-flex items-center justify-center text-[11px]">3</span>
+                        Cantidad de cifras
+                    </h2>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" data-digits-mode="range" class="digits-mode-btn py-2 px-3 text-xs font-semibold rounded-xl border transition-all">
+                            Rango variable
+                        </button>
+                        <button type="button" data-digits-mode="per-row" class="digits-mode-btn py-2 px-3 text-xs font-semibold rounded-xl border transition-all">
+                            Por cada fila
+                        </button>
+                    </div>
+
+                    <!-- Rango de cifras -->
+                    <div id="digits-range-box" class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="min-digits" class="block text-xs font-semibold text-slate-700 mb-1">Mín. cifras</label>
+                                <select id="min-digits" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm">
+                                    <option value="1">1 cifra (U)</option>
+                                    <option value="2" selected>2 cifras (DU)</option>
+                                    <option value="3">3 cifras (CDU)</option>
+                                    <option value="4">4 cifras (UM)</option>
+                                    <option value="5">5 cifras (DM)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="max-digits" class="block text-xs font-semibold text-slate-700 mb-1">Máx. cifras</label>
+                                <select id="max-digits" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm">
+                                    <option value="1">1 cifra (U)</option>
+                                    <option value="2">2 cifras (DU)</option>
+                                    <option value="3" selected>3 cifras (CDU)</option>
+                                    <option value="4">4 cifras (UM)</option>
+                                    <option value="5">5 cifras (DM)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <p class="text-[11px] text-slate-500">Cada número tendrá una longitud variable entre el mínimo y el máximo.</p>
+                    </div>
+
+                    <!-- Cifras fila a fila -->
+                    <div id="digits-per-row-box" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                        <p class="text-[11px] text-slate-600 font-medium">Elige las cifras para cada posición (1.º arriba):</p>
+                        <div id="per-row-digits-container" class="space-y-2"></div>
+                    </div>
+                </section>
+
+                <hr class="border-slate-200">
+
+                <!-- SECCIÓN 4: DISEÑO DE LA FICHA A4 -->
+                <section class="space-y-3">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                        <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 inline-flex items-center justify-center text-[11px]">4</span>
+                        Diseño y cabecera (A4)
+                    </h2>
+
+                    <!-- Selector de nivel educativo (1.º a 6.º de Ed. Primaria) -->
+                    <div>
+                        <label for="grade-level" class="block text-xs font-semibold text-slate-700 mb-1">Nivel educativo</label>
+                        <select id="grade-level" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="1.º de Ed. Primaria">1.º de Ed. Primaria</option>
+                            <option value="2.º de Ed. Primaria" selected>2.º de Ed. Primaria</option>
+                            <option value="3.º de Ed. Primaria">3.º de Ed. Primaria</option>
+                            <option value="4.º de Ed. Primaria">4.º de Ed. Primaria</option>
+                            <option value="5.º de Ed. Primaria">5.º de Ed. Primaria</option>
+                            <option value="6.º de Ed. Primaria">6.º de Ed. Primaria</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label for="sheet-title" class="block text-xs font-semibold text-slate-700 mb-1">Título de la ficha</label>
+                        <input id="sheet-title" type="text" value="Ficha de operaciones" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+
+                    <div>
+                        <label for="sheet-subtitle" class="block text-xs font-semibold text-slate-700 mb-1">Instrucciones / subtítulo</label>
+                        <input id="sheet-subtitle" type="text" value="Coloca bien las cifras y resuelve con cuidado." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+
+                    <!-- Cantidad de operaciones por página y columnas -->
+                    <div class="grid grid-cols-2 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <label for="ops-count" class="text-xs font-semibold text-slate-700">Operaciones/pág.</label>
+                                <span id="ops-count-val" class="text-xs font-bold text-indigo-700">12</span>
+                            </div>
+                            <input id="ops-count" type="range" min="4" max="20" step="1" value="12" class="w-full accent-indigo-600 cursor-pointer">
+                        </div>
+                        <div>
+                            <label for="cols-count" class="block text-xs font-semibold text-slate-700 mb-1">Columnas</label>
+                            <select id="cols-count" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm">
+                                <option value="2">2 columnas</option>
+                                <option value="3">3 columnas</option>
+                                <option value="4" selected>4 columnas</option>
+                                <option value="5">5 columnas</option>
+                            </select>
+                        </div>
+                        <p id="effective-ops-hint" class="col-span-2 text-[11px] text-slate-500 leading-snug">
+                            Se muestran 12 operaciones por página (3 filas × 4 columnas).
+                        </p>
+                    </div>
+
+                    <!-- Casillas de ayudas visuales -->
+                    <div class="space-y-2 pt-1">
+                        <label class="flex items-center gap-2.5 cursor-pointer text-xs text-slate-700 select-none">
+                            <input id="opt-place-values" type="checkbox" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500">
+                            <span>Mostrar órdenes de magnitud (C · D · U)</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 cursor-pointer text-xs text-slate-700 select-none">
+                            <input id="opt-grid" type="checkbox" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500">
+                            <span>Mostrar cuadrícula de apoyo</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 cursor-pointer text-xs text-slate-700 select-none">
+                            <input id="opt-carry-circles" type="checkbox" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500">
+                            <span>Círculos superiores para las llevadas</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 cursor-pointer text-xs text-slate-700 select-none">
+                            <input id="opt-title-guides" type="checkbox" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500">
+                            <span>Usar pauta escolar en el título (Playwrite Guides)</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 cursor-pointer text-xs text-slate-700 select-none">
+                            <input id="opt-student-fields" type="checkbox" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500">
+                            <span>Incluir campos de Nombre y Fecha</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 cursor-pointer text-xs text-slate-700 select-none">
+                            <input id="opt-numbering" type="checkbox" checked class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500">
+                            <span>Numerar las operaciones</span>
+                        </label>
+                        <label class="flex items-center gap-2.5 cursor-pointer text-xs text-slate-700 select-none">
+                            <input id="opt-pdf-solutions" type="checkbox" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500">
+                            <span>Añadir hojas de soluciones al descargar PDF</span>
+                        </label>
+                    </div>
+                </section>
+            </div>
+
+            <!-- Pie del panel lateral: botón rápido para regenerar -->
+            <div class="p-4 border-t border-slate-200 bg-slate-50">
+                <button id="btn-regenerate" type="button" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-semibold text-sm shadow-sm transition-all flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                    </svg>
+                    Generar nuevas operaciones
+                </button>
+            </div>
+        </aside>
+
+        <!-- ========================================================================
+             ÁREA DERECHA: BARRA DE ACCIONES + VISTA PREVIA A4 (2 PÁGINAS)
+             ======================================================================== -->
+        <main id="preview-column" class="flex-1 min-w-0 flex flex-col lg:h-screen overflow-hidden bg-slate-100 relative z-10">
+
+            <!-- Barra superior de vista previa -->
+            <div class="no-print bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 shadow-sm z-10">
+                <div class="flex flex-wrap items-center gap-2">
+                    <!-- Pestaña rápida para activar/desactivar órdenes de magnitud -->
+                    <button id="btn-toggle-place-values" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1.5">
+                        <span id="pv-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        <span id="pv-tab-text">Órdenes (C·D·U): Activados</span>
+                    </button>
+
+                    <!-- Botón para ver/ocultar soluciones -->
+                    <button id="btn-toggle-solutions" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-all flex items-center gap-1.5">
+                        <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                        </svg>
+                        <span id="solutions-btn-text">Ver soluciones</span>
+                    </button>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="hidden xl:inline text-xs text-slate-500 mr-1">
+                        Haz clic en cualquier operación para editarla
+                    </span>
+
+                    <button id="btn-print" type="button" class="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-all flex items-center gap-1.5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                        </svg>
+                        Imprimir
+                    </button>
+
+                    <button id="btn-download-pdf" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-all flex items-center gap-1.5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                        </svg>
+                        <span id="pdf-btn-text">Descargar PDF (A4)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Contenedor scrolleable con las 2 páginas A4 -->
+            <div id="preview-scroll-area" class="flex-1 overflow-y-auto overflow-x-hidden custom-scroll p-4 sm:p-6 space-y-8">
+
+                <!-- Página 1 -->
+                <div class="page-block flex flex-col items-center">
+                    <div class="no-print text-xs font-semibold text-slate-500 mb-2 flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 shadow-sm">Página 1 de 2 · A4</span>
+                    </div>
+                    <div id="scale-wrapper-1" class="a4-scale-wrapper">
+                        <div id="a4-sheet-1" class="a4-sheet"></div>
+                    </div>
+                </div>
+
+                <!-- Página 2 -->
+                <div class="page-block flex flex-col items-center pb-8">
+                    <div class="no-print text-xs font-semibold text-slate-500 mb-2 flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 shadow-sm">Página 2 de 2 · A4</span>
+                    </div>
+                    <div id="scale-wrapper-2" class="a4-scale-wrapper">
+                        <div id="a4-sheet-2" class="a4-sheet"></div>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- ========================================================================
+         MODAL DE EDICIÓN RÁPIDA DE UNA OPERACIÓN
+         ======================================================================== -->
+    <div id="edit-modal" class="no-print hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <div>
+                    <h3 id="modal-title" class="text-sm font-bold text-slate-800">Editar operación</h3>
+                    <p class="text-[11px] text-slate-500">El número mayor se ordenará automáticamente arriba.</p>
+                </div>
+                <button id="modal-close" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="p-5 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tipo de operación</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" id="modal-type-sum" class="py-2 px-3 rounded-xl text-xs font-semibold border transition-all">Suma (+)</button>
+                        <button type="button" id="modal-type-sub" class="py-2 px-3 rounded-xl text-xs font-semibold border transition-all">Resta (−)</button>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-semibold text-slate-700">Números</label>
+                        <button type="button" id="modal-add-term" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">+ Añadir número</button>
+                    </div>
+                    <div id="modal-terms-list" class="space-y-2"></div>
+                </div>
+
+                <div id="modal-error" class="hidden rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700"></div>
+            </div>
+
+            <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                <button type="button" id="modal-reroll" class="px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 border border-slate-300 bg-white hover:bg-slate-100">
+                    Cambiar al azar
+                </button>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="modal-cancel" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200/70">
+                        Cancelar
+                    </button>
+                    <button type="button" id="modal-save" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">
+                        Guardar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Contenedor oculto para clonar y capturar las páginas A4 al exportar PDF -->
+    <div id="pdf-export-staging" aria-hidden="true"></div>
+
+    <!-- Notificación tipo Toast (sin usar nunca alert()) -->
+    <div id="toast" class="no-print fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+        <div id="toast-inner" class="px-4 py-3 rounded-xl shadow-lg text-xs font-semibold text-white bg-slate-900 flex items-center gap-2">
+            <span id="toast-message"></span>
+        </div>
+    </div>
+
+    <script>
+        /* ============================================================================
+         * ESTADO GLOBAL DE LA APLICACIÓN
+         * ============================================================================ */
+        const A4_WIDTH = 794;
+        const A4_HEIGHT = 1123;
+
+        const state = {
+            opType: 'mix',                 // 'sum' | 'sub' | 'mix'
+            carryMode: 'any',              // 'any' | 'carry' | 'no-carry'
+            termsMode: 'fixed',            // 'fixed' | 'variable'
+            fixedTerms: 2,                 // 2..4
+            minTerms: 2,
+            maxTerms: 3,
+            digitsMode: 'range',           // 'range' | 'per-row'
+            minDigits: 2,
+            maxDigits: 3,
+            perRowDigits: [3, 2, 2, 2],    // Cifras específicas para filas 1..4
+            gradeLabel: '2.º de Ed. Primaria',
+            title: 'Ficha de operaciones',
+            subtitle: 'Coloca bien las cifras y resuelve con cuidado.',
+            totalOps: 12,                  // Operaciones deseadas por página
+            cols: 4,                       // Columnas por página (2..5)
+            showPlaceValues: true,
+            showGrid: true,
+            showCarryCircles: true,
+            useTitleGuides: false,
+            showStudentFields: true,
+            showNumbering: true,
+            showSolutions: false,
+            includeSolutionsInPdf: false,
+            operations: []                 // Array con operaciones para Página 1 y Página 2
+        };
+
+        const PLACE_VALUES = [
+            { label: 'U', color: '#2563eb', bg: '#eff6ff' },
+            { label: 'D', color: '#dc2626', bg: '#fef2f2' },
+            { label: 'C', color: '#16a34a', bg: '#f0fdf4' },
+            { label: 'UM', color: '#d97706', bg: '#fffbeb' },
+            { label: 'DM', color: '#7c3aed', bg: '#f5f3ff' }
+        ];
+
+        let editingOpIndex = null;
+        let modalTempType = 'sum';
+        let modalTempNumbers = [];
+        let toastTimer = null;
+
+        /* ============================================================================
+         * UTILIDADES MATEMÁTICAS Y GENERACIÓN DE OPERACIONES
+         * ============================================================================ */
+
+        /** Entero aleatorio entre min y max inclusive */
+        function randInt(min, max) {
+            const lo = Math.min(min, max);
+            const hi = Math.max(min, max);
+            return Math.floor(Math.random() * (hi - lo + 1)) + lo;
+        }
+
+        /** Genera un entero positivo con exactamente `digits` cifras (1..5) */
+        function randomNumberWithDigits(digits) {
+            const d = Math.max(1, Math.min(5, digits));
+            const min = d === 1 ? 1 : Math.pow(10, d - 1);
+            const max = Math.pow(10, d) - 1;
+            return randInt(min, max);
+        }
+
+        /** Comprueba si una suma tiene llevadas */
+        function additionHasCarry(numbers) {
+            let maxLen = 0;
+            for (const n of numbers) {
+                maxLen = Math.max(maxLen, String(n).length);
+            }
+            let carry = 0;
+            for (let pos = 0; pos < maxLen; pos++) {
+                let colSum = carry;
+                for (const n of numbers) {
+                    const digit = Math.floor(n / Math.pow(10, pos)) % 10;
+                    colSum += digit;
+                }
+                if (colSum >= 10) return true;
+                carry = Math.floor(colSum / 10);
+            }
+            return false;
+        }
+
+        /** Comprueba si una resta (a - b, con a >= b) tiene llevadas */
+        function subtractionHasCarry(a, b) {
+            const maxLen = Math.max(String(a).length, String(b).length);
+            for (let pos = 0; pos < maxLen; pos++) {
+                const da = Math.floor(a / Math.pow(10, pos)) % 10;
+                const db = Math.floor(b / Math.pow(10, pos)) % 10;
+                if (da < db) return true;
+            }
+            return false;
+        }
+
+        /** Garantiza que el número mayor esté SIEMPRE arriba (en la posición 0) */
+        function enforceLargestOnTop(numbers) {
+            if (!numbers.length) return numbers;
+            const copy = [...numbers];
+            let maxIdx = 0;
+            for (let i = 1; i < copy.length; i++) {
+                if (copy[i] > copy[maxIdx]) {
+                    maxIdx = i;
+                }
+            }
+            if (maxIdx !== 0) {
+                const tmp = copy[0];
+                copy[0] = copy[maxIdx];
+                copy[maxIdx] = tmp;
+            }
+            return copy;
+        }
+
+        /** Calcula las operaciones por página completando siempre hasta la última columna */
+        function getOpsPerPage() {
+            return Math.ceil(state.totalOps / state.cols) * state.cols;
+        }
+
+        /** Genera una suma sin llevadas de manera constructiva si hace falta */
+        function buildNoCarryAddition(digitList) {
+            const maxD = Math.max(...digitList);
+            const digitsByNum = digitList.map(d => new Array(d).fill(0));
+
+            for (let pos = 0; pos < maxD; pos++) {
+                // Índices de números que tienen cifra en esta posición
+                const active = [];
+                for (let i = 0; i < digitList.length; i++) {
+                    if (pos < digitList[i]) active.push(i);
+                }
+
+                // Mínimo requerido (1 si es la cifra más significativa de ese número)
+                let minTotal = 0;
+                const mins = active.map(idx => {
+                    const isLeading = (pos === digitList[idx] - 1) && digitList[idx] > 1;
+                    const m = isLeading ? 1 : 0;
+                    minTotal += m;
+                    return m;
+                });
+
+                let remaining = Math.max(0, 9 - minTotal);
+                active.forEach((idx, k) => {
+                    const extra = remaining > 0 ? randInt(0, remaining) : 0;
+                    const val = mins[k] + extra;
+                    remaining -= extra;
+                    digitsByNum[idx][digitList[idx] - 1 - pos] = val;
+                });
+            }
+
+            const nums = digitsByNum.map(arr => Math.max(1, parseInt(arr.join(''), 10)));
+            return enforceLargestOnTop(nums);
+        }
+
+        /** Genera una resta sin llevadas de manera constructiva (a >= b) */
+        function buildNoCarrySubtraction(d1, d2) {
+            const topDigits = Math.max(d1, d2);
+            const botDigits = Math.min(d1, d2);
+            const aArr = new Array(topDigits).fill(0);
+            const bArr = new Array(botDigits).fill(0);
+
+            for (let pos = 0; pos < topDigits; pos++) {
+                const aIsLeading = (pos === topDigits - 1) && topDigits > 1;
+                const bActive = pos < botDigits;
+                const bIsLeading = bActive && (pos === botDigits - 1) && botDigits > 1;
+
+                if (bActive) {
+                    const bMin = bIsLeading ? 1 : 0;
+                    const aMin = Math.max(aIsLeading ? 1 : 0, bMin);
+                    const da = randInt(aMin, 9);
+                    const db = randInt(bMin, da);
+                    aArr[topDigits - 1 - pos] = da;
+                    bArr[botDigits - 1 - pos] = db;
+                } else {
+                    aArr[topDigits - 1 - pos] = randInt(aIsLeading ? 1 : 0, 9);
+                }
+            }
+
+            const a = Math.max(1, parseInt(aArr.join(''), 10));
+            const b = Math.max(1, parseInt(bArr.join(''), 10));
+            return enforceLargestOnTop([a, b]);
+        }
+
+        /** Genera una sola operación respetando todas las reglas configuradas */
+        function generateSingleOperation() {
+            const type = state.opType === 'mix'
+                ? (Math.random() < 0.5 ? 'sum' : 'sub')
+                : state.opType;
+
+            let termCount = 2;
+            if (type === 'sum') {
+                termCount = state.termsMode === 'fixed'
+                    ? state.fixedTerms
+                    : randInt(state.minTerms, state.maxTerms);
+            }
+
+            // Determinar cantidad de cifras de cada término
+            const digitList = [];
+            for (let i = 0; i < termCount; i++) {
+                if (state.digitsMode === 'range') {
+                    digitList.push(randInt(state.minDigits, state.maxDigits));
+                } else {
+                    digitList.push(state.perRowDigits[i] || state.perRowDigits[0] || 2);
+                }
+            }
+
+            // Intentos aleatorios para cumplir la condición de llevadas
+            for (let attempt = 0; attempt < 90; attempt++) {
+                let nums = digitList.map(d => randomNumberWithDigits(d));
+                nums = enforceLargestOnTop(nums);
+
+                // Evitar restas triviales iguales a 0 si hay margen
+                if (type === 'sub' && nums[0] === nums[1] && nums[0] > 1) {
+                    nums[1] = Math.max(1, nums[1] - 1);
+                }
+
+                const hasCarry = type === 'sum'
+                    ? additionHasCarry(nums)
+                    : subtractionHasCarry(nums[0], nums[1]);
+
+                if (state.carryMode === 'any') {
+                    return { type, numbers: nums };
+                }
+                if (state.carryMode === 'carry' && hasCarry) {
+                    return { type, numbers: nums };
+                }
+                if (state.carryMode === 'no-carry' && !hasCarry) {
+                    return { type, numbers: nums };
+                }
+            }
+
+            // Respaldo constructivo para no-carry o carry
+            if (state.carryMode === 'no-carry') {
+                const nums = type === 'sum'
+                    ? buildNoCarryAddition(digitList)
+                    : buildNoCarrySubtraction(digitList[0], digitList[1]);
+                return { type, numbers: nums };
+            }
+
+            // Respaldo estándar garantizando siempre el número mayor arriba
+            const fallbackNums = enforceLargestOnTop(digitList.map(d => randomNumberWithDigits(d)));
+            return { type, numbers: fallbackNums };
+        }
+
+        /** Genera todas las operaciones para las 2 páginas A4 */
+        function generateWorksheetOperations() {
+            const ops = [];
+            const totalTwoPages = getOpsPerPage() * 2;
+            for (let i = 0; i < totalTwoPages; i++) {
+                ops.push(generateSingleOperation());
+            }
+            state.operations = ops;
+            renderSheet();
+        }
+
+        /** Calcula el resultado de una operación */
+        function computeResult(op) {
+            if (op.type === 'sum') {
+                return op.numbers.reduce((acc, n) => acc + n, 0);
+            }
+            return op.numbers[0] - op.numbers[1];
+        }
+
+        /* ============================================================================
+         * RENDERIZADO DE LA FICHA A4 CON PLAYWRITE ESPAÑA Y REJILLA ALINEADA
+         * ============================================================================ */
+
+        /** Calcula tamaños dinámicos para que todas las operaciones quepan limpiamente en A4 */
+        function computeLayoutMetrics(pageOps) {
+            const opsPerPage = getOpsPerPage();
+            const rows = Math.ceil(opsPerPage / state.cols);
+
+            let maxTerms = 2;
+            let maxDigitCols = 2;
+            for (const op of pageOps) {
+                maxTerms = Math.max(maxTerms, op.numbers.length);
+                const resLen = String(Math.abs(computeResult(op))).length;
+                maxDigitCols = Math.max(maxDigitCols, resLen);
+                for (const n of op.numbers) {
+                    maxDigitCols = Math.max(maxDigitCols, String(n).length);
+                }
+            }
+
+            // Espacio vertical aproximado disponible dentro de la hoja A4 para la zona de operaciones
+            const headerSpace = state.showStudentFields ? 148 : 112;
+            const footerSpace = 34;
+            const availH = A4_HEIGHT - 62 - headerSpace - footerSpace;
+            const availW = A4_WIDTH - 80;
+
+            const cellWidthMax = Math.floor((availW / state.cols - 26) / (maxDigitCols + 1));
+            const extraRowsPerOp = (state.showPlaceValues ? 0.8 : 0) + (state.showCarryCircles ? 0.7 : 0) + 1.15;
+            const totalGridRows = maxTerms + extraRowsPerOp;
+            const cellHeightMax = Math.floor((availH / rows - 18) / totalGridRows);
+
+            const cellSize = Math.max(22, Math.min(40, cellWidthMax, cellHeightMax));
+            const fontSize = Math.max(15, Math.round(cellSize * 0.56));
+            const pvFontSize = Math.max(9, Math.round(cellSize * 0.30));
+
+            return {
+                rows,
+                cols: state.cols,
+                cellSize,
+                fontSize,
+                pvFontSize
+            };
+        }
+
+        /** Crea el HTML de una operación vertical perfectamente alineada por columnas */
+        function buildOperationHTML(op, globalIndex, metrics, showSolutions) {
+            const { cellSize, fontSize, pvFontSize } = metrics;
+            const result = computeResult(op);
+
+            // Número de columnas de cifras (incluyendo el posible aumento por llevada en suma)
+            let numCols = Math.max(
+                String(Math.abs(result)).length,
+                ...op.numbers.map(n => String(n).length)
+            );
+            numCols = Math.max(2, numCols);
+
+            const totalCols = numCols + 1; // +1 columna izquierda para el signo (+ / -)
+            const gridTemplate = `repeat(${totalCols}, ${cellSize}px)`;
+            const cellBorderClass = state.showGrid ? 'grid-bordered' : '';
+            const opSymbol = op.type === 'sum' ? '+' : '−';
+
+            let html = `<div class="op-card" data-op-index="${globalIndex}" title="Haz clic para editar esta operación">`;
+            html += `<span class="op-edit-hint">Editar</span>`;
+
+            // Numeración opcional
+            if (state.showNumbering) {
+                html += `<div class="w-full flex justify-start mb-1 pl-1">
+                    <span class="font-playwrite text-slate-400" style="font-size:${Math.max(10, Math.round(fontSize * 0.55))}px; line-height:1;">
+                        ${globalIndex + 1})
+                    </span>
+                </div>`;
+            }
+
+            html += `<div style="display:inline-flex; flex-direction:column; align-items:center;">`;
+
+            // 1. Fila de órdenes de magnitud (C · D · U)
+            if (state.showPlaceValues) {
+                const pvHeight = Math.max(18, Math.round(cellSize * 0.58));
+                html += `<div style="display:grid; grid-template-columns:${gridTemplate}; margin-bottom:2px;">`;
+                html += `<div style="width:${cellSize}px; height:${pvHeight}px;"></div>`;
+                for (let c = numCols - 1; c >= 0; c--) {
+                    const pv = PLACE_VALUES[c] || { label: '', color: '#64748b', bg: '#f8fafc' };
+                    html += `<div class="digit-cell font-bold rounded" style="width:${cellSize}px; height:${pvHeight}px; font-size:${pvFontSize}px; color:${pv.color};">
+                        ${pv.label}
+                    </div>`;
+                }
+                html += `</div>`;
+            }
+
+            // 2. Fila opcional de círculos para las llevadas
+            if (state.showCarryCircles) {
+                const carryH = Math.max(16, Math.round(cellSize * 0.54));
+                const circleD = Math.max(12, Math.round(cellSize * 0.42));
+                html += `<div style="display:grid; grid-template-columns:${gridTemplate}; margin-bottom:3px;">`;
+                html += `<div style="width:${cellSize}px; height:${carryH}px;"></div>`;
+                for (let c = 0; c < numCols; c++) {
+                    const isUnits = (c === numCols - 1);
+                    html += `<div class="digit-cell" style="width:${cellSize}px; height:${carryH}px;">
+                        ${!isUnits ? `<span style="display:inline-block; width:${circleD}px; height:${circleD}px; border-radius:999px; border:1.25px dashed #94a3b8;"></span>` : ''}
+                    </div>`;
+                }
+                html += `</div>`;
+            }
+
+            // 3. Filas de números (el número mayor siempre arriba)
+            op.numbers.forEach((num, rowIdx) => {
+                const str = String(num);
+                const padLeft = numCols - str.length;
+                const isLastRow = (rowIdx === op.numbers.length - 1);
+
+                html += `<div style="display:grid; grid-template-columns:${gridTemplate};">`;
+
+                // Celda del signo en la última fila de términos
+                html += `<div class="digit-cell font-playwrite ${cellBorderClass}" style="width:${cellSize}px; height:${cellSize}px; font-size:${fontSize}px; color:${isLastRow ? '#dc2626' : 'transparent'};">
+                    ${isLastRow ? opSymbol : ''}
+                </div>`;
+
+                for (let c = 0; c < numCols; c++) {
+                    const charIdx = c - padLeft;
+                    const ch = charIdx >= 0 ? str[charIdx] : '';
+                    html += `<div class="digit-cell font-playwrite ${cellBorderClass}" style="width:${cellSize}px; height:${cellSize}px; font-size:${fontSize}px; color:#0f172a;">
+                        ${ch}
+                    </div>`;
+                }
+                html += `</div>`;
+            });
+
+            // 4. Línea horizontal de resultado
+            html += `<div style="width:${totalCols * cellSize}px; height:2.5px; background-color:#1e293b; border-radius:2px; margin:2px 0;"></div>`;
+
+            // 5. Fila del resultado (vacía para el alumno o rellena en modo soluciones)
+            const resStr = String(result);
+            const resPad = numCols - resStr.length;
+            html += `<div style="display:grid; grid-template-columns:${gridTemplate};">`;
+            html += `<div class="digit-cell ${cellBorderClass}" style="width:${cellSize}px; height:${cellSize}px;"></div>`;
+            for (let c = 0; c < numCols; c++) {
+                const charIdx = c - resPad;
+                const ch = (showSolutions && charIdx >= 0) ? resStr[charIdx] : '';
+                html += `<div class="digit-cell font-playwrite ${cellBorderClass}" style="width:${cellSize}px; height:${cellSize}px; font-size:${fontSize}px; color:#059669;">
+                    ${ch}
+                </div>`;
+            }
+            html += `</div>`;
+
+            html += `</div></div>`;
+            return html;
+        }
+
+        /** Renderiza una página A4 completa dentro del elemento indicado */
+        function renderSheetIntoElement(sheetEl, pageOps, startIndex, pageNum, totalPages, showSolutions) {
+            const metrics = computeLayoutMetrics(pageOps);
+            const titleFontClass = state.useTitleGuides ? 'font-playwrite-guides' : 'font-playwrite';
+            const titleSize = state.useTitleGuides ? '26px' : '24px';
+
+            const escapedTitle = escapeHtml(state.title || 'Ficha de operaciones');
+            const escapedSubtitle = escapeHtml(state.subtitle || '');
+            const escapedGrade = escapeHtml(state.gradeLabel);
+
+            let headerHtml = `
+                <header class="mb-3 pb-3 border-b-2 border-slate-200 flex-shrink-0">
+                    <div class="flex items-start justify-between gap-4">
+                        <div class="min-w-0">
+                            <h2 class="${titleFontClass} text-slate-900 leading-relaxed" style="font-size:${titleSize};">
+                                ${escapedTitle}${showSolutions ? ' <span class="font-sans text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full align-middle ml-1">Soluciones</span>' : ''}
+                            </h2>
+                            ${escapedSubtitle ? `<p class="font-playwrite text-slate-600 mt-0.5" style="font-size:12.5px; line-height:1.6;">${escapedSubtitle}</p>` : ''}
+                        </div>
+                        <div class="flex-shrink-0 text-right">
+                            <span class="inline-block px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold">
+                                ${escapedGrade}
+                            </span>
+                        </div>
+                    </div>
+            `;
+
+            if (state.showStudentFields) {
+                headerHtml += `
+                    <div class="mt-3 pt-2 flex items-end gap-6 text-slate-700">
+                        <div class="flex-1 flex items-end gap-2">
+                            <span class="font-playwrite text-xs whitespace-nowrap">Nombre:</span>
+                            <div class="flex-1 border-b border-dashed border-slate-400 h-4"></div>
+                        </div>
+                        <div class="w-44 flex items-end gap-2">
+                            <span class="font-playwrite text-xs whitespace-nowrap">Fecha:</span>
+                            <div class="flex-1 border-b border-dashed border-slate-400 h-4"></div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            headerHtml += `</header>`;
+
+            // Rejilla principal de operaciones
+            let gridHtml = `<div class="flex-1 grid items-center justify-items-center" style="grid-template-columns: repeat(${metrics.cols}, minmax(0, 1fr)); grid-template-rows: repeat(${metrics.rows}, minmax(0, 1fr)); gap: 6px 10px;">`;
+            pageOps.forEach((op, idx) => {
+                gridHtml += buildOperationHTML(op, startIndex + idx, metrics, showSolutions);
+            });
+            gridHtml += `</div>`;
+
+            // Pie de página A4
+            const footerHtml = `
+                <footer class="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-400 flex-shrink-0">
+                    <span>${escapedGrade} · Matemáticas</span>
+                    <span>Página ${pageNum} de ${totalPages}</span>
+                </footer>
+            `;
+
+            sheetEl.innerHTML = headerHtml + gridHtml + footerHtml;
+
+            // Asociar evento de clic para editar operaciones individuales en la vista previa
+            if (!sheetEl.classList.contains('export-mode')) {
+                sheetEl.querySelectorAll('.op-card').forEach(card => {
+                    card.addEventListener('click', () => {
+                        const idx = parseInt(card.getAttribute('data-op-index'), 10);
+                        openEditModal(idx);
+                    });
+                });
+            }
+        }
+
+        /** Renderiza ambas páginas A4 y actualiza etiquetas */
+        function renderSheet() {
+            const headerGradeEl = document.getElementById('header-grade-label');
+            if (headerGradeEl) {
+                headerGradeEl.textContent = state.gradeLabel;
+            }
+
+            const opsPerPage = getOpsPerPage();
+            const rows = Math.ceil(opsPerPage / state.cols);
+            const hintEl = document.getElementById('effective-ops-hint');
+            if (hintEl) {
+                hintEl.textContent = `Se muestran ${opsPerPage} operaciones por página (${rows} ${rows === 1 ? 'fila' : 'filas'} × ${state.cols} columnas).`;
+            }
+
+            while (state.operations.length < opsPerPage * 2) {
+                state.operations.push(generateSingleOperation());
+            }
+
+            const sheet1 = document.getElementById('a4-sheet-1');
+            const sheet2 = document.getElementById('a4-sheet-2');
+            const page1Ops = state.operations.slice(0, opsPerPage);
+            const page2Ops = state.operations.slice(opsPerPage, opsPerPage * 2);
+
+            renderSheetIntoElement(sheet1, page1Ops, 0, 1, 2, state.showSolutions);
+            renderSheetIntoElement(sheet2, page2Ops, opsPerPage, 2, 2, state.showSolutions);
+            updatePreviewScale();
+        }
+
+        /** Escala las hojas A4 para ajustarse limpiamente al contenedor derecho sin invadir nunca el menú izquierdo */
+        function updatePreviewScale() {
+            const scrollArea = document.getElementById('preview-scroll-area');
+            if (!scrollArea) return;
+
+            const horizontalPadding = window.innerWidth < 640 ? 32 : 56;
+            const availableWidth = Math.max(260, scrollArea.clientWidth - horizontalPadding);
+            const scale = Math.min(1, availableWidth / A4_WIDTH);
+
+            const scaledW = Math.round(A4_WIDTH * scale);
+            const scaledH = Math.round(A4_HEIGHT * scale);
+
+            [1, 2].forEach(num => {
+                const wrapper = document.getElementById(`scale-wrapper-${num}`);
+                const sheet = document.getElementById(`a4-sheet-${num}`);
+                if (wrapper && sheet) {
+                    wrapper.style.width = `${scaledW}px`;
+                    wrapper.style.height = `${scaledH}px`;
+                    sheet.style.transform = `scale(${scale})`;
+                }
+            });
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        /* ============================================================================
+         * INTERFAZ Y SINCRONIZACIÓN DE CONTROLES
+         * ============================================================================ */
+
+        function showToast(message, isError = false) {
+            const toast = document.getElementById('toast');
+            const inner = document.getElementById('toast-inner');
+            const msgEl = document.getElementById('toast-message');
+            if (!toast || !inner || !msgEl) return;
+
+            msgEl.textContent = message;
+            inner.className = `px-4 py-3 rounded-xl shadow-lg text-xs font-semibold text-white flex items-center gap-2 ${isError ? 'bg-red-600' : 'bg-slate-900'}`;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+                toast.classList.remove('translate-y-0', 'opacity-100');
+            }, 2800);
+        }
+
+        function renderPerRowDigitsControls() {
+            const container = document.getElementById('per-row-digits-container');
+            if (!container) return;
+
+            const maxRows = state.opType === 'sub'
+                ? 2
+                : (state.termsMode === 'fixed' ? state.fixedTerms : state.maxTerms);
+
+            let html = '';
+            for (let i = 0; i < maxRows; i++) {
+                const val = state.perRowDigits[i] || 2;
+                html += `
+                    <div class="flex items-center justify-between gap-2">
+                        <label class="text-xs font-medium text-slate-700">${i + 1}.º número${i === 0 ? ' (arriba)' : ''}</label>
+                        <select data-row-idx="${i}" class="per-row-digit-select rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800">
+                            <option value="1" ${val === 1 ? 'selected' : ''}>1 cifra</option>
+                            <option value="2" ${val === 2 ? 'selected' : ''}>2 cifras</option>
+                            <option value="3" ${val === 3 ? 'selected' : ''}>3 cifras</option>
+                            <option value="4" ${val === 4 ? 'selected' : ''}>4 cifras</option>
+                            <option value="5" ${val === 5 ? 'selected' : ''}>5 cifras</option>
+                        </select>
+                    </div>
+                `;
+            }
+            container.innerHTML = html;
+
+            container.querySelectorAll('.per-row-digit-select').forEach(sel => {
+                sel.addEventListener('change', (e) => {
+                    const idx = parseInt(e.target.getAttribute('data-row-idx'), 10);
+                    state.perRowDigits[idx] = parseInt(e.target.value, 10);
+                    generateWorksheetOperations();
+                });
+            });
+        }
+
+        function syncPlaceValueControls() {
+            const checkbox = document.getElementById('opt-place-values');
+            const tabBtn = document.getElementById('btn-toggle-place-values');
+            const dot = document.getElementById('pv-dot');
+            const text = document.getElementById('pv-tab-text');
+
+            if (checkbox) checkbox.checked = state.showPlaceValues;
+
+            if (tabBtn && dot && text) {
+                if (state.showPlaceValues) {
+                    tabBtn.className = 'px-3 py-2 rounded-xl text-xs font-semibold border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 transition-all flex items-center gap-1.5';
+                    dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                    text.textContent = 'Órdenes (C·D·U): Activados';
+                } else {
+                    tabBtn.className = 'px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 transition-all flex items-center gap-1.5';
+                    dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+                    text.textContent = 'Órdenes (C·D·U): Desactivados';
+                }
+            }
+        }
+
+        function syncControlStyles() {
+            // Botones de tipo de operación
+            document.querySelectorAll('.op-type-btn').forEach(btn => {
+                const active = btn.getAttribute('data-op-type') === state.opType;
+                btn.className = `op-type-btn py-2 px-2.5 text-xs font-semibold rounded-xl border transition-all text-center ${
+                    active
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`;
+            });
+
+            // Botones de modo de términos
+            document.querySelectorAll('.terms-mode-btn').forEach(btn => {
+                const active = btn.getAttribute('data-terms-mode') === state.termsMode;
+                btn.className = `terms-mode-btn py-2 px-3 text-xs font-semibold rounded-xl border transition-all ${
+                    active
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-300'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`;
+            });
+            document.getElementById('terms-fixed-box').classList.toggle('hidden', state.termsMode !== 'fixed');
+            document.getElementById('terms-variable-box').classList.toggle('hidden', state.termsMode !== 'variable');
+
+            // Botones de modo de cifras
+            document.querySelectorAll('.digits-mode-btn').forEach(btn => {
+                const active = btn.getAttribute('data-digits-mode') === state.digitsMode;
+                btn.className = `digits-mode-btn py-2 px-3 text-xs font-semibold rounded-xl border transition-all ${
+                    active
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-300'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`;
+            });
+            document.getElementById('digits-range-box').classList.toggle('hidden', state.digitsMode !== 'range');
+            document.getElementById('digits-per-row-box').classList.toggle('hidden', state.digitsMode !== 'per-row');
+
+            // Botón de ver soluciones
+            const solBtn = document.getElementById('btn-toggle-solutions');
+            const solText = document.getElementById('solutions-btn-text');
+            if (solBtn && solText) {
+                solText.textContent = state.showSolutions ? 'Ocultar soluciones' : 'Ver soluciones';
+                solBtn.className = state.showSolutions
+                    ? 'px-3 py-2 rounded-xl text-xs font-semibold border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition-all flex items-center gap-1.5'
+                    : 'px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-all flex items-center gap-1.5';
+            }
+
+            syncPlaceValueControls();
+            renderPerRowDigitsControls();
+        }
+
+        /* ============================================================================
+         * MODAL DE EDICIÓN DE OPERACIÓN INDIVIDUAL
+         * ============================================================================ */
+
+        function openEditModal(index) {
+            const op = state.operations[index];
+            if (!op) return;
+
+            editingOpIndex = index;
+            modalTempType = op.type;
+            modalTempNumbers = [...op.numbers];
+
+            document.getElementById('modal-title').textContent = `Editar operación #${index + 1}`;
+            document.getElementById('modal-error').classList.add('hidden');
+            renderModalContent();
+            document.getElementById('edit-modal').classList.remove('hidden');
+        }
+
+        function closeEditModal() {
+            editingOpIndex = null;
+            document.getElementById('edit-modal').classList.add('hidden');
+        }
+
+        function renderModalContent() {
+            const sumBtn = document.getElementById('modal-type-sum');
+            const subBtn = document.getElementById('modal-type-sub');
+            const addTermBtn = document.getElementById('modal-add-term');
+
+            sumBtn.className = modalTempType === 'sum'
+                ? 'py-2 px-3 rounded-xl text-xs font-semibold border bg-indigo-600 text-white border-indigo-600'
+                : 'py-2 px-3 rounded-xl text-xs font-semibold border bg-white text-slate-700 border-slate-300 hover:bg-slate-50';
+
+            subBtn.className = modalTempType === 'sub'
+                ? 'py-2 px-3 rounded-xl text-xs font-semibold border bg-indigo-600 text-white border-indigo-600'
+                : 'py-2 px-3 rounded-xl text-xs font-semibold border bg-white text-slate-700 border-slate-300 hover:bg-slate-50';
+
+            if (modalTempType === 'sub' && modalTempNumbers.length > 2) {
+                modalTempNumbers = modalTempNumbers.slice(0, 2);
+            }
+
+            addTermBtn.classList.toggle('hidden', modalTempType === 'sub' || modalTempNumbers.length >= 4);
+
+            const listEl = document.getElementById('modal-terms-list');
+            listEl.innerHTML = modalTempNumbers.map((val, idx) => `
+                <div class="flex items-center gap-2">
+                    <span class="text-xs font-semibold text-slate-500 w-16">${idx + 1}.º núm.</span>
+                    <input type="number" min="0" max="99999" value="${val}" data-modal-term="${idx}" class="modal-term-input flex-1 rounded-xl border border-slate-300 px-3 py-1.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    ${modalTempType === 'sum' && modalTempNumbers.length > 2
+                        ? `<button type="button" data-remove-term="${idx}" class="p-1.5 rounded-lg text-red-500 hover:bg-red-50 text-xs font-bold">✕</button>`
+                        : ''
+                    }
+                </div>
+            `).join('');
+
+            listEl.querySelectorAll('.modal-term-input').forEach(inp => {
+                inp.addEventListener('input', (e) => {
+                    const i = parseInt(e.target.getAttribute('data-modal-term'), 10);
+                    modalTempNumbers[i] = parseInt(e.target.value, 10);
+                });
+            });
+
+            listEl.querySelectorAll('[data-remove-term]').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const i = parseInt(e.target.getAttribute('data-remove-term'), 10);
+                    modalTempNumbers.splice(i, 1);
+                    renderModalContent();
+                });
+            });
+        }
+
+        /* ============================================================================
+         * EXPORTACIÓN A PDF TAMAÑO A4 (2 PÁGINAS + 2 PÁGINAS OPCIONALES DE SOLUCIONES)
+         * ============================================================================ */
+
+        async function exportToPdf() {
+            const btn = document.getElementById('btn-download-pdf');
+            const btnText = document.getElementById('pdf-btn-text');
+
+            if (!window.jspdf || !window.html2canvas) {
+                showToast('No se han cargado las librerías de PDF. Comprueba tu conexión.', true);
+                return;
+            }
+
+            try {
+                btn.disabled = true;
+                btn.classList.add('opacity-70', 'cursor-wait');
+                btnText.textContent = 'Generando PDF...';
+
+                if (document.fonts && document.fonts.ready) {
+                    await document.fonts.ready;
+                }
+
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF({
+                    orientation: 'portrait',
+                    unit: 'mm',
+                    format: 'a4',
+                    compress: true
+                });
+
+                const staging = document.getElementById('pdf-export-staging');
+                const templateSheet = document.getElementById('a4-sheet-1');
+                const opsPerPage = getOpsPerPage();
+                const page1Ops = state.operations.slice(0, opsPerPage);
+                const page2Ops = state.operations.slice(opsPerPage, opsPerPage * 2);
+
+                async function capturePage(pageOps, startIndex, pageNum, withSolutions) {
+                    staging.innerHTML = '';
+                    const clone = templateSheet.cloneNode(true);
+                    clone.removeAttribute('id');
+                    clone.classList.add('export-mode');
+                    clone.style.transform = 'none';
+                    staging.appendChild(clone);
+
+                    renderSheetIntoElement(clone, pageOps, startIndex, pageNum, 2, withSolutions);
+
+                    await new Promise(r => requestAnimationFrame(() => setTimeout(r, 80)));
+
+                    const canvas = await window.html2canvas(clone, {
+                        scale: 2.5,
+                        useCORS: true,
+                        backgroundColor: '#ffffff',
+                        width: A4_WIDTH,
+                        height: A4_HEIGHT,
+                        windowWidth: A4_WIDTH,
+                        windowHeight: A4_HEIGHT,
+                        scrollX: 0,
+                        scrollY: 0
+                    });
+                    return canvas.toDataURL('image/png', 1.0);
+                }
+
+                const showFirstPassSolutions = state.includeSolutionsInPdf ? false : state.showSolutions;
+
+                const imgData1 = await capturePage(page1Ops, 0, 1, showFirstPassSolutions);
+                doc.addImage(imgData1, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
+
+                doc.addPage('a4', 'portrait');
+                const imgData2 = await capturePage(page2Ops, opsPerPage, 2, showFirstPassSolutions);
+                doc.addImage(imgData2, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
+
+                if (state.includeSolutionsInPdf) {
+                    doc.addPage('a4', 'portrait');
+                    const imgSol1 = await capturePage(page1Ops, 0, 1, true);
+                    doc.addImage(imgSol1, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
+
+                    doc.addPage('a4', 'portrait');
+                    const imgSol2 = await capturePage(page2Ops, opsPerPage, 2, true);
+                    doc.addImage(imgSol2, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
+                }
+
+                staging.innerHTML = '';
+
+                const safeFileName = (state.title || 'ficha_operaciones')
+                    .toLowerCase()
+                    .normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '')
+                    .replace(/[^a-z0-9]+/g, '_')
+                    .replace(/^_|_$/g, '');
+
+                doc.save(`${safeFileName || 'ficha_operaciones'}_a4.pdf`);
+                showToast('PDF A4 descargado correctamente.');
+            } catch (err) {
+                console.error('Error generando PDF:', err);
+                showToast('Hubo un problema al generar el PDF. Puedes usar el botón Imprimir.', true);
+            } finally {
+                btn.disabled = false;
+                btn.classList.remove('opacity-70', 'cursor-wait');
+                btnText.textContent = 'Descargar PDF (A4)';
+            }
+        }
+
+        /* ============================================================================
+         * ENLACE DE EVENTOS E INICIALIZACIÓN
+         * ============================================================================ */
+
+        function bindEvents() {
+            // Tipo de operación
+            document.querySelectorAll('.op-type-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.opType = btn.getAttribute('data-op-type');
+                    syncControlStyles();
+                    generateWorksheetOperations();
+                });
+            });
+
+            // Dificultad (llevadas)
+            document.getElementById('carry-mode').addEventListener('change', (e) => {
+                state.carryMode = e.target.value;
+                generateWorksheetOperations();
+            });
+
+            // Modo cantidad de términos
+            document.querySelectorAll('.terms-mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.termsMode = btn.getAttribute('data-terms-mode');
+                    syncControlStyles();
+                    generateWorksheetOperations();
+                });
+            });
+
+            document.getElementById('fixed-terms').addEventListener('input', (e) => {
+                state.fixedTerms = parseInt(e.target.value, 10);
+                document.getElementById('fixed-terms-val').textContent = `${state.fixedTerms} números`;
+                renderPerRowDigitsControls();
+                generateWorksheetOperations();
+            });
+
+            document.getElementById('min-terms').addEventListener('change', (e) => {
+                state.minTerms = parseInt(e.target.value, 10);
+                if (state.minTerms > state.maxTerms) {
+                    state.maxTerms = state.minTerms;
+                    document.getElementById('max-terms').value = String(state.maxTerms);
+                }
+                renderPerRowDigitsControls();
+                generateWorksheetOperations();
+            });
+
+            document.getElementById('max-terms').addEventListener('change', (e) => {
+                state.maxTerms = parseInt(e.target.value, 10);
+                if (state.maxTerms < state.minTerms) {
+                    state.minTerms = state.maxTerms;
+                    document.getElementById('min-terms').value = String(state.minTerms);
+                }
+                renderPerRowDigitsControls();
+                generateWorksheetOperations();
+            });
+
+            // Modo cantidad de cifras
+            document.querySelectorAll('.digits-mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.digitsMode = btn.getAttribute('data-digits-mode');
+                    syncControlStyles();
+                    generateWorksheetOperations();
+                });
+            });
+
+            document.getElementById('min-digits').addEventListener('change', (e) => {
+                state.minDigits = parseInt(e.target.value, 10);
+                if (state.minDigits > state.maxDigits) {
+                    state.maxDigits = state.minDigits;
+                    document.getElementById('max-digits').value = String(state.maxDigits);
+                }
+                generateWorksheetOperations();
+            });
+
+            document.getElementById('max-digits').addEventListener('change', (e) => {
+                state.maxDigits = parseInt(e.target.value, 10);
+                if (state.maxDigits < state.minDigits) {
+                    state.minDigits = state.maxDigits;
+                    document.getElementById('min-digits').value = String(state.minDigits);
+                }
+                generateWorksheetOperations();
+            });
+
+            // Nivel educativo
+            document.getElementById('grade-level').addEventListener('change', (e) => {
+                state.gradeLabel = e.target.value;
+                renderSheet();
+            });
+
+            // Cabecera
+            document.getElementById('sheet-title').addEventListener('input', (e) => {
+                state.title = e.target.value;
+                renderSheet();
+            });
+            document.getElementById('sheet-subtitle').addEventListener('input', (e) => {
+                state.subtitle = e.target.value;
+                renderSheet();
+            });
+
+            // Operaciones y columnas
+            document.getElementById('ops-count').addEventListener('input', (e) => {
+                state.totalOps = parseInt(e.target.value, 10);
+                document.getElementById('ops-count-val').textContent = String(state.totalOps);
+                renderSheet();
+            });
+            document.getElementById('cols-count').addEventListener('change', (e) => {
+                state.cols = parseInt(e.target.value, 10);
+                renderSheet();
+            });
+
+            // Casillas de diseño y pestaña de órdenes de magnitud
+            document.getElementById('opt-place-values').addEventListener('change', (e) => {
+                state.showPlaceValues = e.target.checked;
+                syncPlaceValueControls();
+                renderSheet();
+            });
+            document.getElementById('btn-toggle-place-values').addEventListener('click', () => {
+                state.showPlaceValues = !state.showPlaceValues;
+                syncPlaceValueControls();
+                renderSheet();
+            });
+
+            document.getElementById('opt-grid').addEventListener('change', (e) => {
+                state.showGrid = e.target.checked;
+                renderSheet();
+            });
+            document.getElementById('opt-carry-circles').addEventListener('change', (e) => {
+                state.showCarryCircles = e.target.checked;
+                renderSheet();
+            });
+            document.getElementById('opt-title-guides').addEventListener('change', (e) => {
+                state.useTitleGuides = e.target.checked;
+                renderSheet();
+            });
+            document.getElementById('opt-student-fields').addEventListener('change', (e) => {
+                state.showStudentFields = e.target.checked;
+                renderSheet();
+            });
+            document.getElementById('opt-numbering').addEventListener('change', (e) => {
+                state.showNumbering = e.target.checked;
+                renderSheet();
+            });
+            document.getElementById('opt-pdf-solutions').addEventListener('change', (e) => {
+                state.includeSolutionsInPdf = e.target.checked;
+            });
+
+            // Acciones principales
+            document.getElementById('btn-regenerate').addEventListener('click', () => {
+                generateWorksheetOperations();
+                showToast('Se han generado nuevas operaciones.');
+            });
+
+            document.getElementById('btn-toggle-solutions').addEventListener('click', () => {
+                state.showSolutions = !state.showSolutions;
+                syncControlStyles();
+                renderSheet();
+            });
+
+            document.getElementById('btn-print').addEventListener('click', () => {
+                window.print();
+            });
+
+            document.getElementById('btn-download-pdf').addEventListener('click', exportToPdf);
+
+            // Eventos del modal de edición
+            document.getElementById('modal-close').addEventListener('click', closeEditModal);
+            document.getElementById('modal-cancel').addEventListener('click', closeEditModal);
+            document.getElementById('edit-modal').addEventListener('click', (e) => {
+                if (e.target.id === 'edit-modal') closeEditModal();
+            });
+
+            document.getElementById('modal-type-sum').addEventListener('click', () => {
+                modalTempType = 'sum';
+                renderModalContent();
+            });
+            document.getElementById('modal-type-sub').addEventListener('click', () => {
+                modalTempType = 'sub';
+                renderModalContent();
+            });
+            document.getElementById('modal-add-term').addEventListener('click', () => {
+                if (modalTempNumbers.length < 4) {
+                    modalTempNumbers.push(randomNumberWithDigits(state.minDigits));
+                    renderModalContent();
+                }
+            });
+            document.getElementById('modal-reroll').addEventListener('click', () => {
+                if (editingOpIndex !== null) {
+                    state.operations[editingOpIndex] = generateSingleOperation();
+                    renderSheet();
+                    closeEditModal();
+                    showToast('Operación regenerada.');
+                }
+            });
+            document.getElementById('modal-save').addEventListener('click', () => {
+                const errEl = document.getElementById('modal-error');
+                const cleaned = modalTempNumbers.map(n => Number(n));
+                if (cleaned.some(n => !Number.isInteger(n) || n < 0 || n > 99999)) {
+                    errEl.textContent = 'Introduce números enteros válidos entre 0 y 99.999.';
+                    errEl.classList.remove('hidden');
+                    return;
+                }
+                const ordered = enforceLargestOnTop(cleaned);
+                if (editingOpIndex !== null) {
+                    state.operations[editingOpIndex] = {
+                        type: modalTempType,
+                        numbers: ordered
+                    };
+                    renderSheet();
+                    closeEditModal();
+                    showToast('Operación actualizada (número mayor arriba).');
+                }
+            });
+
+            // Reescalar suavemente al cambiar el tamaño de ventana
+            window.addEventListener('resize', updatePreviewScale);
+            if (typeof ResizeObserver !== 'undefined') {
+                const ro = new ResizeObserver(() => updatePreviewScale());
+                ro.observe(document.getElementById('preview-scroll-area'));
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            bindEvents();
+            syncControlStyles();
+            generateWorksheetOperations();
+            if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(() => updatePreviewScale());
+            }
+        });
+    </script>
+</body>
+</html>
